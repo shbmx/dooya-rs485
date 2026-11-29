@@ -8,7 +8,7 @@ Handles motor calibration: direction, limits, and factory reset.
 ⚠️  WARNING: Some commands permanently change motor settings!
 
 Usage:
-    python calibration.py [action]
+    python calibration.py [action] [--yes]
 
 Actions:
     limits        - Read which limits are currently set (read-only)
@@ -20,6 +20,11 @@ Actions:
     reverse       - Set motor direction to opposite (write dir reg = 0x01)
     direction     - Reset motor direction to default (write dir reg = 0x00)
     factory-reset - Reset to factory defaults (⚠️  clears ALL limits!)
+                    Asks for confirmation; pass --yes to skip the prompt.
+
+Exit codes:
+    0 - Success
+    1 - Bad usage, connection failure, aborted, or a command got no response
 
 Typical calibration workflow:
     1. python calibration.py limits          # inspect existing limits
@@ -38,6 +43,8 @@ Configuration:
     - DEVICE_ID_H: High byte of device address
 
 Notes:
+    - Targets Dooya DM35EQX tubular motors: limits 3/4 and limit status
+      register 0x09 are not part of the curtain-motor spec
     - Use the same gateway and device address in test_set_stroke.py
     - Set each limit only after stopping at the desired position
     - Factory reset is optional and clears all saved limits and settings
@@ -160,8 +167,12 @@ async def send_command(writer, reader, cmd_bytes: bytes, name: str) -> bytes | N
         return None
 
 
-async def read_limit_status(writer, reader) -> None:
-    """Read and display which limits are set (register 0x09 bitmask)."""
+async def read_limit_status(writer, reader) -> bool:
+    """Read and display which limits are set (register 0x09 bitmask).
+
+    Returns:
+        True if a valid status response was received, False otherwise
+    """
     command = bytes(
         [START_CODE, DEVICE_ID_L, DEVICE_ID_H, CURTAIN_READ, CURTAIN_LIMIT_STATUS, 0x01]
     )
@@ -187,10 +198,11 @@ async def read_limit_status(writer, reader) -> None:
             print(
                 f"  Limit 4:        {'✅ SET' if status & LIMIT_BIT4 else '❌ not set'}"
             )
-        else:
-            print("⚠️  Unexpected response length")
+            return True
+        print("⚠️  Unexpected response length")
     except TimeoutError:
         print("   ⏱️  No response (timeout)")
+    return False
 
 
 async def read_direction(writer, reader) -> int | None:
@@ -217,13 +229,31 @@ async def read_direction(writer, reader) -> int | None:
     return None
 
 
+def confirm_factory_reset() -> bool:
+    """Ask the user to confirm a factory reset.
+
+    Returns:
+        True only if the user types 'yes'
+    """
+    print("⚠️  FACTORY RESET clears ALL saved limits and settings on")
+    print(f"   device 0x{DEVICE_ID_H:02X}{DEVICE_ID_L:02X} at {TCP_ADDRESS}:{TCP_PORT}.")
+    if not sys.stdin.isatty():
+        print("❌ No terminal to confirm on; re-run with --yes to proceed.")
+        return False
+    try:
+        answer = input("   Type 'yes' to continue: ")
+    except EOFError:
+        answer = ""
+    return answer.strip().lower() == "yes"
+
+
 def print_usage():
     """Print usage information."""
     print("=" * 60)
     print("Dooya RS485 Motor Calibration")
     print("=" * 60)
     print()
-    print("Usage: python calibration.py [action]")
+    print("Usage: python calibration.py [action] [--yes]")
     print()
     print("Actions:")
     print("  limits        - Read which limits are set (read-only)")
@@ -235,6 +265,7 @@ def print_usage():
     print("  reverse       - Set motor direction to opposite")
     print("  direction     - Reset motor direction to default")
     print("  factory-reset - ⚠️  Reset to factory defaults (clears limits!)")
+    print("                  Asks for confirmation; --yes skips the prompt")
     print()
     print("Current config:")
     print(f"  Address: {TCP_ADDRESS}:{TCP_PORT}")
@@ -244,17 +275,27 @@ def print_usage():
 
 async def main():
     """Main entry point."""
-    action = sys.argv[1] if len(sys.argv) > 1 else None
+    args = sys.argv[1:]
+    assume_yes = "--yes" in args
+    positional = [a for a in args if a != "--yes"]
+    action = positional[0] if positional else None
 
-    if not action or action not in VALID_ACTIONS:
+    if not action or action not in VALID_ACTIONS or len(positional) > 1:
         print_usage()
-        if action:
+        if action and action not in VALID_ACTIONS:
             print(f"❌ Unknown action: {action}")
+        elif len(positional) > 1:
+            print(f"❌ Unexpected arguments: {' '.join(positional[1:])}")
         return 1
 
     print_usage()
     print(f"Action: {action.upper()}")
     print("=" * 60)
+
+    if action == "factory-reset" and not assume_yes:
+        if not confirm_factory_reset():
+            print("Aborted; nothing was sent.")
+            return 1
 
     try:
         reader, writer = await asyncio.open_connection(TCP_ADDRESS, TCP_PORT)
@@ -263,25 +304,26 @@ async def main():
         print(f"❌ Connection failed: {e}")
         return 1
 
+    ok = True
     try:
         if action == "limits":
-            await read_limit_status(writer, reader)
+            ok = await read_limit_status(writer, reader)
 
         elif action in LIMIT_MAP:
             limit_num, label = LIMIT_MAP[action]
             print(f"📍 Setting {label} (limit {limit_num}) at current position...")
-            await send_command(
+            ok = await send_command(
                 writer,
                 reader,
                 bytes([CURTAIN_COMMAND, CURTAIN_SET_LIMIT, limit_num]),
                 f"SET LIMIT {limit_num} ({label})",
-            )
+            ) is not None
             print()
-            await read_limit_status(writer, reader)
+            ok = await read_limit_status(writer, reader) and ok
 
         elif action == "settings":
             print("⚙️  Activating settings mode (write motor status reg 0x05 = 0x03)...")
-            await send_command(
+            ok = await send_command(
                 writer,
                 reader,
                 bytes(
@@ -293,7 +335,7 @@ async def main():
                     ]
                 ),
                 "SETTINGS MODE",
-            )
+            ) is not None
 
         elif action == "reverse":
             cur = await read_direction(writer, reader)
@@ -303,14 +345,14 @@ async def main():
                 else "Could not read direction"
             )
             print("\n🔄 Setting direction to OPPOSITE (0x01)...")
-            await send_command(
+            ok = await send_command(
                 writer,
                 reader,
                 bytes(
                     [CURTAIN_WRITE, CURTAIN_MOTOR_DIR_REG, 0x01, CURTAIN_DIR_OPPOSITE]
                 ),
                 "SET DIR OPPOSITE",
-            )
+            ) is not None
 
         elif action == "direction":
             cur = await read_direction(writer, reader)
@@ -320,31 +362,35 @@ async def main():
                 else "Could not read direction"
             )
             print("\n🔄 Setting direction to DEFAULT (0x00)...")
-            await send_command(
+            ok = await send_command(
                 writer,
                 reader,
                 bytes(
                     [CURTAIN_WRITE, CURTAIN_MOTOR_DIR_REG, 0x01, CURTAIN_DIR_DEFAULT]
                 ),
                 "SET DIR DEFAULT",
-            )
+            ) is not None
 
         elif action == "factory-reset":
             print("⚠️  Sending FACTORY RESET (clears all limits)...")
-            await send_command(
+            ok = await send_command(
                 writer,
                 reader,
                 bytes([CURTAIN_COMMAND, CURTAIN_FACTORY_RESET]),
                 "FACTORY RESET",
-            )
+            ) is not None
 
     except KeyboardInterrupt:
         print("\n⚠️  Interrupted.")
+        ok = False
     finally:
         writer.close()
         await writer.wait_closed()
         print("\n🔌 Disconnected.")
 
+    if not ok:
+        print("❌ Motor did not respond as expected; check the gateway and address.")
+        return 1
     return 0
 
 

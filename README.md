@@ -268,6 +268,9 @@ python test_program_address.py 0x34 0x12
 Calibrates motor direction and travel limits using the commands documented in
 [the DM35EQX RS485 protocol reference](2_DM35EQX_codes_RS485.pdf).
 The script runs independently of Home Assistant and uses only the Python standard library.
+It targets Dooya **DM35EQX** tubular motors: limits 3 and 4 and the limit status
+register `0x09` are not part of the curtain-motor spec, so other motors may not
+support every action.
 
 Set `TCP_ADDRESS`, `TCP_PORT`, `DEVICE_ID_L`, and `DEVICE_ID_H` before running it.
 If you use `test_set_stroke.py` to move the motor, configure that script for the
@@ -282,7 +285,7 @@ same gateway and device address; their defaults differ.
 | `settings` | Activate the motor's settings mode |
 | `reverse` | Set motor direction to opposite (`0x01`; does not toggle) |
 | `direction` | Restore the default motor direction (`0x00`) |
-| `factory-reset` | Restore factory settings, clearing saved limits and settings |
+| `factory-reset` | Restore factory settings, clearing saved limits and settings. Asks you to type `yes` first; pass `--yes` to skip the prompt |
 
 Typical calibration workflow:
 
@@ -297,6 +300,10 @@ Typical calibration workflow:
 ⚠️ Commands other than `limits` change motor settings. Factory reset is optional;
 it is not required for the workflow above. Running the script without an action
 prints usage information without connecting to the gateway.
+
+The script exits with code `1` if the motor does not respond to a command
+(timeout), the connection fails, or a factory reset is not confirmed, so it can
+be used safely from other scripts.
 
 ## Home Assistant Scripts & Automations
 
