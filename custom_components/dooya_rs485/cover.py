@@ -4,6 +4,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.components.cover import (
     CoverDeviceClass,
     CoverEntity,
@@ -15,18 +16,17 @@ from homeassistant.helpers import entity_platform
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-import voluptuous as vol
 
 from .const import (
-    DOMAIN,
     DIRECTION_DEFAULT,
     DIRECTION_REVERSED,
-    MANUAL_ENABLE_ON,
+    DOMAIN,
     MANUAL_ENABLE_OFF,
-    MOTOR_STATUS_STOPPED,
-    MOTOR_STATUS_OPENING,
+    MANUAL_ENABLE_ON,
     MOTOR_STATUS_CLOSING,
+    MOTOR_STATUS_OPENING,
     MOTOR_STATUS_SETTING,
+    MOTOR_STATUS_STOPPED,
     SWITCH_ACTIVE_TYPES,
     SWITCH_PASSIVE_TYPES,
 )
@@ -185,7 +185,7 @@ class DooyaCover(CoordinatorEntity, CoverEntity):
         try:
             await self._controller.open()
             await self._async_refresh_after_command()
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001
             _LOGGER.error("Error opening cover: %s", err)
 
     async def async_close_cover(self, **kwargs: Any) -> None:
@@ -193,7 +193,7 @@ class DooyaCover(CoordinatorEntity, CoverEntity):
         try:
             await self._controller.close()
             await self._async_refresh_after_command()
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001
             _LOGGER.error("Error closing cover: %s", err)
 
     async def async_stop_cover(self, **kwargs: Any) -> None:
@@ -201,7 +201,7 @@ class DooyaCover(CoordinatorEntity, CoverEntity):
         try:
             await self._controller.stop()
             await self._async_refresh_after_command()
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001
             _LOGGER.error("Error stopping cover: %s", err)
 
     async def async_set_cover_position(self, **kwargs: Any) -> None:
@@ -212,7 +212,7 @@ class DooyaCover(CoordinatorEntity, CoverEntity):
                 _LOGGER.info("Setting cover position to %d%%", position)
                 await self._controller.set_cover_position(position)
                 await self._async_refresh_after_command()
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001
             _LOGGER.error("Error setting cover position: %s", err)
 
     async def async_toggle(self, **kwargs: Any) -> None:
@@ -220,7 +220,7 @@ class DooyaCover(CoordinatorEntity, CoverEntity):
         try:
             await self._controller.toggle()
             await self._async_refresh_after_command()
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001
             _LOGGER.error("Error toggling cover: %s", err)
 
     async def async_program_address(self, address_low: int, address_high: int) -> None:
@@ -235,5 +235,5 @@ class DooyaCover(CoordinatorEntity, CoverEntity):
                 )
             else:
                 _LOGGER.error("Failed to program new address")
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001
             _LOGGER.error("Error programming address: %s", err)
