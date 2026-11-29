@@ -2,34 +2,33 @@
 import asyncio
 import binascii
 import logging
-from typing import Optional
 
 from .const import (
-    START_CODE,
-    CURTAIN_READ,
-    CURTAIN_WRITE,
     CURTAIN_COMMAND,
-    CURTAIN_COMMAND_OPEN,
     CURTAIN_COMMAND_CLOSE,
-    CURTAIN_COMMAND_STOP,
-    CURTAIN_COMMAND_PERCENT,
     CURTAIN_COMMAND_DELETE,
+    CURTAIN_COMMAND_OPEN,
+    CURTAIN_COMMAND_PERCENT,
     CURTAIN_COMMAND_RESET,
+    CURTAIN_COMMAND_STOP,
     CURTAIN_COMMAND_TOGGLE,
-    CURTAIN_READ_WRITE_PERCENT,
+    CURTAIN_READ,
     CURTAIN_READ_WRITE_DIRECTION,
     CURTAIN_READ_WRITE_MANUAL_ENABLE,
     CURTAIN_READ_WRITE_MOTOR_STATUS,
-    CURTAIN_READ_WRITE_SWITCH_PASSIVE,
-    CURTAIN_READ_WRITE_SWITCH_ACTIVE,
-    CURTAIN_READ_WRITE_SOFTWARE_VERSION,
+    CURTAIN_READ_WRITE_PERCENT,
     CURTAIN_READ_WRITE_PROTOCOL_VERSION,
-    POSITION_NO_STROKE,
-    POSITION_MAX,
-    DEVICE_ADDRESS_SLAVE_REQUEST,
-    DEVICE_ADDRESS_WRITE,
+    CURTAIN_READ_WRITE_SOFTWARE_VERSION,
+    CURTAIN_READ_WRITE_SWITCH_ACTIVE,
+    CURTAIN_READ_WRITE_SWITCH_PASSIVE,
+    CURTAIN_WRITE,
     DEVICE_ADDRESS_DATA_ADDR,
     DEVICE_ADDRESS_DATA_LENGTH,
+    DEVICE_ADDRESS_SLAVE_REQUEST,
+    DEVICE_ADDRESS_WRITE,
+    POSITION_MAX,
+    POSITION_NO_STROKE,
+    START_CODE,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -61,8 +60,8 @@ class DooyaController:
         self.tcp_address = tcp_address
         self.device_id_l = device_id_l
         self.device_id_h = device_id_h
-        self._reader: Optional[asyncio.StreamReader] = None
-        self._writer: Optional[asyncio.StreamWriter] = None
+        self._reader: asyncio.StreamReader | None = None
+        self._writer: asyncio.StreamWriter | None = None
         self._lock = asyncio.Lock()
         self._connected = False
         self._connecting = False
@@ -100,7 +99,7 @@ class DooyaController:
             _LOGGER.info("Successfully connected to %s:%s", self.tcp_address, self.tcp_port)
             return True
 
-        except asyncio.TimeoutError:
+        except TimeoutError:
             _LOGGER.error("Connection timeout to %s:%s", self.tcp_address, self.tcp_port)
             self._connected = False
             return False
@@ -108,7 +107,7 @@ class DooyaController:
             _LOGGER.error("Connection failed to %s:%s: %s", self.tcp_address, self.tcp_port, e)
             self._connected = False
             return False
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             _LOGGER.error("Unexpected error connecting to %s:%s: %s", self.tcp_address, self.tcp_port, e)
             self._connected = False
             return False
@@ -122,9 +121,9 @@ class DooyaController:
                 self._writer.close()
                 # Use wait_for to prevent hanging on wait_closed
                 await asyncio.wait_for(self._writer.wait_closed(), timeout=2.0)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 _LOGGER.warning("Timeout while closing connection")
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 _LOGGER.debug("Error during connection cleanup: %s", e)
             finally:
                 self._reader = None
@@ -145,31 +144,31 @@ class DooyaController:
         await self._cleanup_connection()
         _LOGGER.info("Successfully disconnected")
 
-    async def open(self) -> Optional[bytes]:
+    async def open(self) -> bytes | None:
         """Open the curtain."""
         _LOGGER.debug("Sending open command")
         rs485_command = bytes([CURTAIN_COMMAND, CURTAIN_COMMAND_OPEN])
         return await self._send_command_with_retry(rs485_command)
 
-    async def close(self) -> Optional[bytes]:
+    async def close(self) -> bytes | None:
         """Close the curtain."""
         _LOGGER.debug("Sending close command")
         rs485_command = bytes([CURTAIN_COMMAND, CURTAIN_COMMAND_CLOSE])
         return await self._send_command_with_retry(rs485_command)
 
-    async def stop(self) -> Optional[bytes]:
+    async def stop(self) -> bytes | None:
         """Stop the curtain."""
         _LOGGER.debug("Sending stop command")
         rs485_command = bytes([CURTAIN_COMMAND, CURTAIN_COMMAND_STOP])
         return await self._send_command_with_retry(rs485_command)
 
-    async def set_cover_position(self, position: int) -> Optional[bytes]:
+    async def set_cover_position(self, position: int) -> bytes | None:
         """Set the cover position (0-100)."""
         _LOGGER.debug("Setting cover position to %d%%", position)
         rs485_command = bytes([CURTAIN_COMMAND, CURTAIN_COMMAND_PERCENT, position])
         return await self._send_command_with_retry(rs485_command)
 
-    async def toggle(self) -> Optional[bytes]:
+    async def toggle(self) -> bytes | None:
         """Toggle the curtain using the motor's native negate command.
 
         The motor opens if the last command was close, otherwise it closes.
@@ -178,7 +177,7 @@ class DooyaController:
         rs485_command = bytes([CURTAIN_COMMAND, CURTAIN_COMMAND_TOGGLE])
         return await self._send_command_with_retry(rs485_command)
 
-    async def _read_register(self, register: int) -> Optional[int]:
+    async def _read_register(self, register: int) -> int | None:
         """Read a single register and return its data byte, or None on failure."""
         rs485_command = bytes([CURTAIN_READ, register, 0x01])
         response = await self._send_command_with_retry(rs485_command)
@@ -198,7 +197,7 @@ class DooyaController:
 
         return response[DATA_OFFSET]
 
-    async def read_cover_position(self) -> Optional[int]:
+    async def read_cover_position(self) -> int | None:
         """Read the cover position (0-100), or None if unknown/stroke not set."""
         position = await self._read_register(CURTAIN_READ_WRITE_PERCENT)
         if position is None:
@@ -217,7 +216,7 @@ class DooyaController:
         _LOGGER.debug("Cover position read: %d%%", position)
         return position
 
-    async def read_motor_status(self) -> Optional[int]:
+    async def read_motor_status(self) -> int | None:
         """Read the motor status (see MOTOR_STATUS_* constants)."""
         return await self._read_register(CURTAIN_READ_WRITE_MOTOR_STATUS)
 
@@ -233,31 +232,31 @@ class DooyaController:
             return False
         return True
 
-    async def read_direction(self) -> Optional[int]:
+    async def read_direction(self) -> int | None:
         """Read the motor default direction (config)."""
         return await self._read_register(CURTAIN_READ_WRITE_DIRECTION)
 
-    async def read_manual_enable(self) -> Optional[int]:
+    async def read_manual_enable(self) -> int | None:
         """Read the manual (hand-pull) start enable setting (config)."""
         return await self._read_register(CURTAIN_READ_WRITE_MANUAL_ENABLE)
 
-    async def read_switch_type_passive(self) -> Optional[int]:
+    async def read_switch_type_passive(self) -> int | None:
         """Read the passive (weak current) external switch type (config)."""
         return await self._read_register(CURTAIN_READ_WRITE_SWITCH_PASSIVE)
 
-    async def read_switch_type_active(self) -> Optional[int]:
+    async def read_switch_type_active(self) -> int | None:
         """Read the active (high current) external switch type (config)."""
         return await self._read_register(CURTAIN_READ_WRITE_SWITCH_ACTIVE)
 
-    async def read_software_version(self) -> Optional[int]:
+    async def read_software_version(self) -> int | None:
         """Read the software/firmware version (register 0xFD, 0-255)."""
         return await self._read_register(CURTAIN_READ_WRITE_SOFTWARE_VERSION)
 
-    async def read_protocol_version(self) -> Optional[int]:
+    async def read_protocol_version(self) -> int | None:
         """Read the protocol version (register 0xFE, fixed e.g. 0xA4)."""
         return await self._read_register(CURTAIN_READ_WRITE_PROTOCOL_VERSION)
 
-    async def _send_command_with_retry(self, rs485_command: bytes) -> Optional[bytes]:
+    async def _send_command_with_retry(self, rs485_command: bytes) -> bytes | None:
         """Send RS485 command with automatic retry on failure."""
         for attempt in range(MAX_RETRIES):
             try:
@@ -268,7 +267,7 @@ class DooyaController:
                 if attempt < MAX_RETRIES - 1:
                     _LOGGER.debug("Command failed, retrying (attempt %d/%d)", attempt + 2, MAX_RETRIES)
                     await asyncio.sleep(RECONNECT_DELAY)
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 _LOGGER.debug("Command attempt %d failed: %s", attempt + 1, e)
                 if attempt < MAX_RETRIES - 1:
                     await asyncio.sleep(RECONNECT_DELAY)
@@ -276,18 +275,18 @@ class DooyaController:
         _LOGGER.warning("Command failed after %d attempts", MAX_RETRIES)
         return None
 
-    async def send_rs485_command(self, rs485_command: bytes) -> Optional[bytes]:
+    async def send_rs485_command(self, rs485_command: bytes) -> bytes | None:
         """Send RS485 command over TCP with connection handling."""
         # Use timeout for acquiring lock to prevent deadlock
         try:
             async with asyncio.timeout(CONNECTION_TIMEOUT):
                 async with self._lock:
                     return await self._send_rs485_command_locked(rs485_command)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             _LOGGER.error("Timeout waiting to acquire lock for command")
             return None
 
-    async def _send_rs485_command_locked(self, rs485_command: bytes) -> Optional[bytes]:
+    async def _send_rs485_command_locked(self, rs485_command: bytes) -> bytes | None:
         """Send RS485 command (must be called with lock held)."""
         try:
             # Ensure we're connected
@@ -317,7 +316,7 @@ class DooyaController:
                     _LOGGER.warning("Empty response received")
                     await self._cleanup_connection()
                     return None
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 _LOGGER.warning("Timeout waiting for response")
                 await self._cleanup_connection()
                 return None
@@ -327,7 +326,7 @@ class DooyaController:
 
             return self._validate_response(response)
 
-        except asyncio.TimeoutError:
+        except TimeoutError:
             _LOGGER.warning("Timeout during command send/receive")
             await self._cleanup_connection()
             return None
@@ -335,12 +334,12 @@ class DooyaController:
             _LOGGER.warning("Connection error: %s", e)
             await self._cleanup_connection()
             return None
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             _LOGGER.error("Unexpected error sending RS485 command: %s", e)
             await self._cleanup_connection()
             return None
 
-    def _validate_response(self, response: bytes) -> Optional[bytes]:
+    def _validate_response(self, response: bytes) -> bytes | None:
         """Validate framing, source address and CRC of a device response."""
         # Minimum useful response is a full frame: start + addr(2) + fn + crc(2).
         if len(response) < 6:
@@ -399,8 +398,8 @@ class DooyaController:
         raw_position = await self._read_register(CURTAIN_READ_WRITE_PERCENT)
         motor_status = await self.read_motor_status()
 
-        position: Optional[int] = None
-        stroke_set: Optional[bool] = None
+        position: int | None = None
+        stroke_set: bool | None = None
         if raw_position is not None:
             if raw_position == POSITION_NO_STROKE:
                 stroke_set = False
@@ -428,13 +427,13 @@ class DooyaController:
             "protocol_version": await self.read_protocol_version(),
         }
 
-    async def reset(self) -> Optional[bytes]:
+    async def reset(self) -> bytes | None:
         """Restore the device to factory settings (also clears the stroke)."""
         _LOGGER.debug("Sending reset command")
         rs485_command = bytes([CURTAIN_COMMAND, CURTAIN_COMMAND_RESET])
         return await self._send_command_with_retry(rs485_command)
 
-    async def delete(self) -> Optional[bytes]:
+    async def delete(self) -> bytes | None:
         """Delete the device trip/stroke configuration."""
         _LOGGER.debug("Sending delete command")
         rs485_command = bytes([CURTAIN_COMMAND, CURTAIN_COMMAND_DELETE])
@@ -479,7 +478,7 @@ class DooyaController:
                         if response and response.startswith(expected_request):
                             _LOGGER.debug("Received slave programming request")
                             break
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         continue
                 else:
                     _LOGGER.error("Timeout waiting for slave programming request")
@@ -520,11 +519,11 @@ class DooyaController:
                         self.device_id_l = new_id_l
                         self.device_id_h = new_id_h
                         return True
-                except asyncio.TimeoutError:
+                except TimeoutError:
                     _LOGGER.error("Timeout waiting for programming confirmation")
 
                 return False
 
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             _LOGGER.error("Error during address programming: %s", e)
             return False

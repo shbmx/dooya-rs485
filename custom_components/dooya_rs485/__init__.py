@@ -13,7 +13,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
-from .const import DOMAIN, MOTOR_STATUS_OPENING, MOTOR_STATUS_CLOSING
+from .const import DOMAIN, MOTOR_STATUS_CLOSING, MOTOR_STATUS_OPENING
 from .dooya_rs485 import DooyaController
 
 _LOGGER = logging.getLogger(__name__)
@@ -102,7 +102,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # are intentionally left out of the polling loop.
     try:
         device_attributes = await controller.read_device_attributes()
-    except Exception as err:
+    except Exception as err:  # noqa: BLE001
         _LOGGER.warning("Could not read device attributes: %s", err)
         device_attributes = {}
 
@@ -139,7 +139,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             try:
                 _LOGGER.info("Disconnecting from device")
                 await domain_data["controller"].disconnect()
-            except Exception as err:
+            except Exception as err:  # noqa: BLE001
                 _LOGGER.error("Error disconnecting from device: %s", err)
         # Clear any repair issue raised for this entry.
         ir.async_delete_issue(hass, DOMAIN, _stroke_issue_id(entry.entry_id))
